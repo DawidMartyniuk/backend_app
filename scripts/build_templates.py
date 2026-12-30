@@ -2,10 +2,10 @@ import json
 import sys
 from pathlib import Path
 
-# Dodanie katalogu backend/ do ścieżki importów
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
+from app.services.dtw_analyzer import segment_pushup_reps
 from app.services.pose_extractor import extract_pushup_angles
 
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv"}
@@ -23,31 +23,34 @@ def build_pushup_template() -> None:
     if not videos:
         raise FileNotFoundError(f"Brak plików wideo w {ref_dir}")
 
-    references = []
+    all_template_reps = []
+
     for video_path in videos:
         print(f"\nPrzetwarzanie: {video_path.name}...")
         data = extract_pushup_angles(video_path)
-        references.append(data)
+        reps = segment_pushup_reps(data)
 
-        elbow = data["angles"]["elbow"]
-        hip = data["angles"]["hip"]
-        knee = data["angles"]["knee"]
-
-        print(f"  Wykryta strona: {data['detected_side']}")
-        print(f"  Klatki z sylwetką: {data['frames_detected']} / {data['frames_total']} ({data['fps']} FPS)")
-        print(f"  Kąt łokcia (elbow): min={min(elbow)}°, max={max(elbow)}°")
-        print(f"  Kąt biodra (hip):   min={min(hip)}°, max={max(hip)}°")
-        print(f"  Kąt kolana (knee):  min={min(knee)}°, max={max(knee)}°")
+        print(f"  Strona: {data['detected_side']} | Wykryte powtórzenia: {len(reps)}")
+        for r in reps:
+            r["source_file"] = video_path.name
+            all_template_reps.append(r)
+            print(
+                f"    Rep #{r['rep_number']}: "
+                f"{r['start_ms']/1000:.2f}s - {r['end_ms']/1000:.2f}s | "
+                f"łokieć: {r['min_elbow']}°..{r['max_elbow']}° | "
+                f"biodro min: {r['min_hip']}° | kolano min: {r['min_knee']}°"
+            )
 
     template_payload = {
         "exercise": "pushup",
-        "references": references,
+        "total_template_reps": len(all_template_reps),
+        "template_reps": all_template_reps,
     }
 
     with out_path.open("w", encoding="utf-8") as f:
         json.dump(template_payload, f, indent=2, ensure_ascii=False)
 
-    print(f"\nZapisano wzorzec do: {out_path}")
+    print(f"\nZapisano {len(all_template_reps)} wzorcowych powtórzeń do: {out_path}")
 
 
 if __name__ == "__main__":
